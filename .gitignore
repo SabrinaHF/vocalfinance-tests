@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 .maestri/
 backend/replay_raw.json
+AGENTS.md
+CLAUDE.md
