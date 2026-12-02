@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { useAuth } from "../contexts/AuthContext";
 import { useVoiceRecorder } from "../hooks/useVoiceRecorder";
 import { getRecords, sendVoiceRecord } from "../services/recordService";
 import { ApiError } from "../types/ApiError";
@@ -15,6 +16,10 @@ jest.mock("@react-navigation/native", () => ({
   useFocusEffect: jest.fn(),
 }));
 
+jest.mock("../contexts/AuthContext", () => ({
+  useAuth: jest.fn(),
+}));
+
 jest.mock("../hooks/useVoiceRecorder", () => ({
   useVoiceRecorder: jest.fn(),
 }));
@@ -27,7 +32,9 @@ jest.mock("../services/recordService", () => ({
 const prepareMock = jest.fn();
 const startMock = jest.fn();
 const stopMock = jest.fn();
+const signOutMock = jest.fn();
 const mockedUseVoiceRecorder = useVoiceRecorder as jest.Mock;
+const mockedUseAuth = useAuth as jest.Mock;
 const mockedGetRecords = getRecords as jest.Mock;
 const mockedSendVoiceRecord = sendVoiceRecord as jest.Mock;
 const originalAppEnv = process.env.EXPO_PUBLIC_APP_ENV;
@@ -53,6 +60,14 @@ describe("HomeScreen voice flow", () => {
     prepareMock.mockReset().mockResolvedValue(true);
     startMock.mockReset().mockResolvedValue(true);
     stopMock.mockReset().mockResolvedValue({ uri: "blob:audio", durationMs: 3000 });
+    signOutMock.mockReset().mockResolvedValue(undefined);
+    mockedUseAuth.mockReturnValue({
+      user: { id: "user-1", username: "thiago" },
+      isLoading: false,
+      signIn: jest.fn(),
+      signUp: jest.fn(),
+      signOut: signOutMock,
+    });
     mockedUseVoiceRecorder.mockReturnValue({
       prepare: prepareMock,
       start: startMock,
@@ -121,7 +136,9 @@ describe("HomeScreen voice flow", () => {
   });
 
   it("shows a connection error when the network fails", async () => {
-    mockedSendVoiceRecord.mockRejectedValue(new TypeError("Network request failed"));
+    mockedSendVoiceRecord.mockRejectedValue(
+      new ApiError("NETWORK_ERROR", "Sem conexão com o servidor", 0),
+    );
     await render(<HomeScreen />);
     const button = screen.getByLabelText("Segure para gravar");
 
@@ -129,6 +146,35 @@ describe("HomeScreen voice flow", () => {
     await fireEvent(button, "pressOut");
 
     expect(screen.getByText("Sem conexão com o servidor")).toBeTruthy();
+  });
+
+  it("does not call an unexpected failure a connection problem", async () => {
+    process.env.EXPO_PUBLIC_APP_ENV = "production";
+    mockedSendVoiceRecord.mockRejectedValue(new Error("Unsupported FormDataPart implementation"));
+    await render(<HomeScreen />);
+    const button = screen.getByLabelText("Segure para gravar");
+
+    await fireEvent(button, "pressIn");
+    await fireEvent(button, "pressOut");
+
+    expect(screen.getByText("Não foi possível enviar o áudio")).toBeTruthy();
+    expect(screen.queryByText("Sem conexão com o servidor")).toBeNull();
+  });
+
+  it("shows the cause of an unexpected failure in development", async () => {
+    process.env.EXPO_PUBLIC_APP_ENV = "development";
+    mockedSendVoiceRecord.mockRejectedValue(new Error("Unsupported FormDataPart implementation"));
+    await render(<HomeScreen />);
+    const button = screen.getByLabelText("Segure para gravar");
+
+    await fireEvent(button, "pressIn");
+    await fireEvent(button, "pressOut");
+
+    expect(
+      screen.getByText(
+        "Não foi possível enviar o áudio (Error: Unsupported FormDataPart implementation)",
+      ),
+    ).toBeTruthy();
   });
 
   it("shows the permission message when the microphone is denied", async () => {
@@ -244,5 +290,19 @@ describe("HomeScreen voice flow", () => {
     await render(<HomeScreen />);
 
     expect(screen.getByText("Dev tools")).toBeTruthy();
+  });
+
+  it("shows the username and confirms before signing out", async () => {
+    await render(<HomeScreen />);
+
+    expect(screen.getByText("Olá, thiago")).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText("Sair da conta"));
+
+    expect(screen.getByText("Sair da conta?")).toBeTruthy();
+
+    await fireEvent.press(screen.getByText("Sair"));
+
+    expect(signOutMock).toHaveBeenCalledTimes(1);
   });
 });

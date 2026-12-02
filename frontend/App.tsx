@@ -2,6 +2,7 @@ import { DarkTheme, NavigationContainer, type Theme } from "@react-navigation/na
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { colors } from "./src/constants/colors";
+import { AuthProvider } from "./src/contexts/AuthContext";
 import StackRoutes from "./src/routes/StackRoutes";
 
 const navigationTheme: Theme = {
@@ -21,9 +22,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      <NavigationContainer theme={navigationTheme}>
-        <StackRoutes />
-      </NavigationContainer>
+      <AuthProvider>
+        <NavigationContainer theme={navigationTheme}>
+          <StackRoutes />
+        </NavigationContainer>
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

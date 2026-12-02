@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect } from "@react-navigation/native";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -11,50 +11,89 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import CategoryLegend from "../components/CategoryLegend";
+import EditRecordModal from "../components/EditRecordModal";
 import EmptyState from "../components/EmptyState";
+import PeriodSelector from "../components/PeriodSelector";
+import PeriodSummary from "../components/PeriodSummary";
+import PieChart from "../components/PieChart";
 import RecordCard from "../components/RecordCard";
+import { getCategoryStyle } from "../constants/categoryStyles";
 import { colors } from "../constants/colors";
-import { getRecords } from "../services/recordService";
+import { getCategories, getRecords, getSummary } from "../services/recordService";
 import { ApiError } from "../types/ApiError";
-import type { FinancialRecord } from "../types/FinancialRecord";
-import { formatCurrency } from "../utils/formatCurrency";
+import type {
+  Category,
+  FinancialRecord,
+  FinancialSummary,
+} from "../types/FinancialRecord";
+import { getPeriodRange, shiftPeriod, type PeriodKind } from "../utils/period";
 
 export default function HistoryScreen() {
+  const [periodKind, setPeriodKind] = useState<PeriodKind>("month");
+  const [reference, setReference] = useState(() => new Date());
   const [records, setRecords] = useState<FinancialRecord[]>([]);
+  const [summary, setSummary] = useState<FinancialSummary | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [editingRecord, setEditingRecord] = useState<FinancialRecord | null>(null);
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadRecords = useCallback(async (query: string, isRefresh = false) => {
-    if (isRefresh) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
+  const loadData = useCallback(
+    async (query: string, isRefresh = false) => {
+      const { start, end } = getPeriodRange(periodKind, reference);
 
-    setError(null);
-
-    try {
-      const response = await getRecords({ q: query, limit: 50, offset: 0 });
-      setRecords(response.items);
-    } catch (loadError) {
-      setError(loadError instanceof ApiError ? loadError.message : "Sem conexão com o servidor");
-    } finally {
       if (isRefresh) {
-        setIsRefreshing(false);
+        setIsRefreshing(true);
       } else {
-        setIsLoading(false);
+        setIsLoading(true);
       }
-    }
-  }, []);
+
+      setError(null);
+
+      try {
+        const [recordsResponse, summaryResponse] = await Promise.all([
+          getRecords({ q: query, limit: 100, offset: 0, start, end }),
+          getSummary(start, end),
+        ]);
+
+        setRecords(recordsResponse.items);
+        setSummary(summaryResponse);
+      } catch (loadError) {
+        setError(loadError instanceof ApiError ? loadError.message : "Sem conexão com o servidor");
+      } finally {
+        if (isRefresh) {
+          setIsRefreshing(false);
+        } else {
+          setIsLoading(false);
+        }
+      }
+    },
+    [periodKind, reference],
+  );
 
   useFocusEffect(
     useCallback(() => {
-      loadRecords(appliedSearch);
-    }, [appliedSearch, loadRecords]),
+      loadData(appliedSearch);
+    }, [appliedSearch, loadData]),
   );
+
+  useEffect(() => {
+    getCategories()
+      .then((response) => setCategories(response.items))
+      .catch(() => undefined);
+  }, []);
+
+  const handleKindChange = (kind: PeriodKind) => {
+    setPeriodKind(kind);
+  };
+
+  const handleShift = (delta: number) => {
+    setReference((current) => shiftPeriod(periodKind, current, delta));
+  };
 
   const handleSearch = () => {
     if (isLoading) {
@@ -64,85 +103,120 @@ export default function HistoryScreen() {
     const nextSearch = search.trim();
 
     if (nextSearch === appliedSearch) {
-      loadRecords(nextSearch);
+      loadData(nextSearch);
     } else {
       setAppliedSearch(nextSearch);
     }
   };
 
-  const expenseTotal = records
-    .filter((record) => record.type === "expense")
-    .reduce((total, record) => total + Number(record.total), 0);
+  const expenseCategories = summary?.expense_by_category ?? [];
+  const pieSlices = expenseCategories.map((item) => ({
+    key: item.category,
+    value: Number(item.total),
+    color: getCategoryStyle(item.category).color,
+  }));
+
+  const listHeader = (
+    <View style={styles.header}>
+      <Text style={styles.title}>Histórico</Text>
+
+      <PeriodSelector
+        kind={periodKind}
+        reference={reference}
+        onChange={handleKindChange}
+        onShift={handleShift}
+      />
+
+      <PeriodSummary summary={summary} />
+
+      {summary ? (
+        expenseCategories.length > 0 ? (
+          <View style={styles.chartCard}>
+            <PieChart slices={pieSlices} />
+            <CategoryLegend items={expenseCategories} />
+          </View>
+        ) : (
+          <EmptyState icon="pie-chart-outline" title="Sem gastos neste período" />
+        )
+      ) : null}
+
+      <View style={styles.searchContainer}>
+        <Ionicons name="search" size={20} color={colors.textMuted} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Buscar gasto"
+          placeholderTextColor={colors.textMuted}
+          value={search}
+          onChangeText={setSearch}
+          onSubmitEditing={handleSearch}
+          returnKeyType="search"
+        />
+      </View>
+
+      <Text style={styles.sectionTitle}>Mais recentes</Text>
+    </View>
+  );
+
+  const listEmpty = isLoading ? (
+    <View style={styles.stateBlock}>
+      <ActivityIndicator color={colors.accent} />
+    </View>
+  ) : error ? (
+    <View style={styles.stateBlock}>
+      <Text style={styles.errorMessage}>{error}</Text>
+      <Pressable
+        style={styles.retryButton}
+        onPress={() => loadData(appliedSearch)}
+        accessibilityRole="button"
+      >
+        <Text style={styles.retryLabel}>Tentar novamente</Text>
+      </Pressable>
+    </View>
+  ) : (
+    <EmptyState
+      icon="time-outline"
+      title={appliedSearch ? "Nenhum registro encontrado" : "Nenhum registro ainda"}
+      description={
+        appliedSearch
+          ? "Tente buscar por outro termo."
+          : "Os gastos registrados aparecem aqui."
+      }
+    />
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Histórico</Text>
-
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryIcon}>
-            <Ionicons name="receipt" size={28} color={colors.accent} />
-          </View>
-          <View style={styles.summaryText}>
-            <Text style={styles.summaryLabel}>Gastos recentes</Text>
-            <Text style={styles.summaryValue}>{formatCurrency(expenseTotal)}</Text>
-          </View>
-        </View>
-
-        <View style={styles.searchContainer}>
-          <Ionicons name="search" size={20} color={colors.textMuted} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Buscar gasto"
-            placeholderTextColor={colors.textMuted}
-            value={search}
-            onChangeText={setSearch}
-            onSubmitEditing={handleSearch}
-            returnKeyType="search"
-          />
-        </View>
-
-        <Text style={styles.sectionTitle}>Mais recentes</Text>
-
-        {isLoading ? (
-          <View style={styles.centered}>
-            <ActivityIndicator color={colors.accent} />
-          </View>
-        ) : error ? (
-          <View style={styles.centered}>
-            <Text style={styles.errorMessage}>{error}</Text>
-            <Pressable
-              style={styles.retryButton}
-              onPress={() => loadRecords(appliedSearch)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.retryLabel}>Tentar novamente</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <FlatList
-            style={styles.list}
-            data={records}
-            keyExtractor={(record) => record.id}
-            renderItem={({ item }) => <RecordCard record={item} />}
-            contentContainerStyle={styles.listContent}
-            refreshing={isRefreshing}
-            onRefresh={() => loadRecords(appliedSearch, true)}
-            ListEmptyComponent={
-              <EmptyState
-                icon="time-outline"
-                title={appliedSearch ? "Nenhum registro encontrado" : "Nenhum registro ainda"}
-                description={
-                  appliedSearch
-                    ? "Tente buscar por outro termo."
-                    : "Os gastos registrados aparecem aqui."
-                }
-              />
-            }
-            showsVerticalScrollIndicator={false}
-          />
+      <FlatList
+        data={records}
+        keyExtractor={(record) => record.id}
+        renderItem={({ item }) => (
+          <RecordCard record={item} onPress={() => setEditingRecord(item)} />
         )}
-      </View>
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={styles.listContent}
+        refreshing={isRefreshing}
+        onRefresh={() => loadData(appliedSearch, true)}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      />
+
+      {editingRecord ? (
+        <EditRecordModal
+          record={editingRecord}
+          categories={categories}
+          visible
+          onClose={() => setEditingRecord(null)}
+          onSaved={() => {
+            setEditingRecord(null);
+            loadData(appliedSearch);
+          }}
+          onDeleted={() => {
+            setEditingRecord(null);
+            loadData(appliedSearch);
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -152,21 +226,24 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  content: {
-    flex: 1,
+  listContent: {
     width: "100%",
     maxWidth: 520,
     alignSelf: "center",
-    gap: 16,
+    gap: 12,
     paddingHorizontal: 16,
     paddingTop: 24,
+    paddingBottom: 24,
+  },
+  header: {
+    gap: 16,
   },
   title: {
     color: colors.text,
     fontSize: 24,
     fontWeight: "700",
   },
-  summaryCard: {
+  chartCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 16,
@@ -175,28 +252,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: colors.card,
     padding: 16,
-  },
-  summaryIcon: {
-    alignItems: "center",
-    justifyContent: "center",
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  summaryText: {
-    gap: 4,
-  },
-  summaryLabel: {
-    color: colors.textMuted,
-    fontSize: 14,
-  },
-  summaryValue: {
-    color: colors.text,
-    fontSize: 28,
-    fontWeight: "700",
   },
   searchContainer: {
     flexDirection: "row",
@@ -220,12 +275,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "500",
   },
-  centered: {
-    flex: 1,
+  stateBlock: {
     alignItems: "center",
-    justifyContent: "center",
     gap: 12,
-    paddingBottom: 24,
+    paddingVertical: 24,
   },
   errorMessage: {
     color: colors.danger,
@@ -243,13 +296,5 @@ const styles = StyleSheet.create({
     color: colors.accent,
     fontSize: 14,
     fontWeight: "600",
-  },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    flexGrow: 1,
-    gap: 12,
-    paddingBottom: 24,
   },
 });

@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { getCategoryStyle } from "../constants/categoryStyles";
 import { colors } from "../constants/colors";
 import type { FinancialRecord } from "../types/FinancialRecord";
@@ -8,15 +8,16 @@ import { formatDate } from "../utils/formatDate";
 
 type RecordCardProps = {
   record: FinancialRecord;
+  onPress?: () => void;
 };
 
-export default function RecordCard({ record }: RecordCardProps) {
+export default function RecordCard({ record, onPress }: RecordCardProps) {
   const categoryStyle = getCategoryStyle(record.category);
   const isExpense = record.type === "expense";
   const itemLabel = record.item.charAt(0).toUpperCase() + record.item.slice(1);
   const showQuantity = Number(record.quantity) !== 1;
 
-  return (
+  const content = (
     <View style={styles.card}>
       <View style={[styles.icon, { backgroundColor: `${categoryStyle.color}22` }]}>
         <Ionicons name={categoryStyle.icon} size={24} color={categoryStyle.color} />
@@ -42,9 +43,27 @@ export default function RecordCard({ record }: RecordCardProps) {
       </Text>
     </View>
   );
+
+  if (!onPress) {
+    return content;
+  }
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Editar ${itemLabel}`}
+      style={({ pressed }) => (pressed ? styles.pressed : null)}
+    >
+      {content}
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
+  pressed: {
+    opacity: 0.7,
+  },
   card: {
     flexDirection: "row",
     alignItems: "center",

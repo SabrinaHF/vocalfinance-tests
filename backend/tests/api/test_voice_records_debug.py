@@ -50,15 +50,23 @@ def clear_voice_overrides():
     app.dependency_overrides.pop(get_voice_record_service, None)
 
 
-async def test_dev_accept_201_with_full_debug(client, db_session, monkeypatch):
+async def test_voice_requires_auth_401_without_debug(client, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "development")
+    response = await client.post("/api/voice-records")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+    assert "debug" not in response.json()
+
+
+async def test_dev_accept_201_with_full_debug(auth_client, db_session, monkeypatch):
     trace = PipelineTrace(0.6, None)
     openai_fake = FakeOpenAIClient()
     deepseek_fake = FakeOpenAIClient()
     program_accept(openai_fake)
     service = make_service(db_session, trace, openai_fake, deepseek_fake)
-    override_dev(client, db_session, monkeypatch, trace, service)
+    override_dev(auth_client, db_session, monkeypatch, trace, service)
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         clear_voice_overrides()
     assert response.status_code == 201
@@ -89,16 +97,16 @@ async def test_dev_accept_201_with_full_debug(client, db_session, monkeypatch):
     assert debug["costs"]["total_usd"] is not None
 
 
-async def test_dev_refusal_422_with_two_attempts(client, db_session, monkeypatch):
+async def test_dev_refusal_422_with_two_attempts(auth_client, db_session, monkeypatch):
     trace = PipelineTrace(0.6, None)
     openai_fake = FakeOpenAIClient()
     deepseek_fake = FakeOpenAIClient()
     deepseek_fake.chat.completions.create.return_value = rewrite_response_ns("bla reescrito")
     program_refusal(openai_fake)
     service = make_service(db_session, trace, openai_fake, deepseek_fake)
-    override_dev(client, db_session, monkeypatch, trace, service)
+    override_dev(auth_client, db_session, monkeypatch, trace, service)
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         clear_voice_overrides()
     assert response.status_code == 422
@@ -109,15 +117,15 @@ async def test_dev_refusal_422_with_two_attempts(client, db_session, monkeypatch
     assert body["debug"]["fallback"]["used"] is True
 
 
-async def test_dev_provider_failure_503_with_debug(client, db_session, monkeypatch):
+async def test_dev_provider_failure_503_with_debug(auth_client, db_session, monkeypatch):
     trace = PipelineTrace(0.6, None)
     openai_fake = FakeOpenAIClient()
     openai_fake.audio.transcriptions.create.side_effect = TimeoutError("timed out")
     deepseek_fake = FakeOpenAIClient()
     service = make_service(db_session, trace, openai_fake, deepseek_fake)
-    override_dev(client, db_session, monkeypatch, trace, service)
+    override_dev(auth_client, db_session, monkeypatch, trace, service)
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         clear_voice_overrides()
     assert response.status_code == 503
@@ -127,14 +135,14 @@ async def test_dev_provider_failure_503_with_debug(client, db_session, monkeypat
     assert any(stage.get("error") for stage in body["debug"]["timing"]["stages"])
 
 
-async def test_prod_accept_201_without_debug_key(client, db_session, monkeypatch):
+async def test_prod_accept_201_without_debug_key(auth_client, db_session, user, monkeypatch):
     monkeypatch.setattr(settings, "app_env", "production")
-    data = record_kwargs(item="sem-debug")
+    data = record_kwargs(user.id, item="sem-debug")
     data["id"] = uuid.uuid4()
     fake = FakeVoiceRecordService(record=FinancialRecord(**data))
     app.dependency_overrides[get_voice_record_service] = lambda: fake
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         app.dependency_overrides.pop(get_voice_record_service, None)
     assert response.status_code == 201
@@ -156,19 +164,19 @@ async def test_prod_accept_201_without_debug_key(client, db_session, monkeypatch
     }
 
 
-async def test_prod_error_without_debug_key(client, db_session, monkeypatch):
+async def test_prod_error_without_debug_key(auth_client, db_session, monkeypatch):
     monkeypatch.setattr(settings, "app_env", "production")
     fake = FakeVoiceRecordService(error=AppError("NOT_FINANCIAL", "Isso não parece um gasto ou ganho. Tente de novo.", 422))
     app.dependency_overrides[get_voice_record_service] = lambda: fake
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         app.dependency_overrides.pop(get_voice_record_service, None)
     assert response.status_code == 422
     assert "debug" not in response.json()
 
 
-async def test_security_no_secrets_leak(client, db_session, monkeypatch):
+async def test_security_no_secrets_leak(auth_client, db_session, monkeypatch):
     monkeypatch.setattr(settings, "app_env", "development")
     monkeypatch.setattr(settings, "openai_api_key", "sk-test-SECRET")
     monkeypatch.setattr(settings, "deepseek_api_key", "ds-test-SECRET")
@@ -177,9 +185,9 @@ async def test_security_no_secrets_leak(client, db_session, monkeypatch):
     openai_fake.audio.transcriptions.create.side_effect = Exception("401 invalid key sk-test-SECRET ...")
     deepseek_fake = FakeOpenAIClient()
     service = make_service(db_session, trace, openai_fake, deepseek_fake)
-    override_dev(client, db_session, monkeypatch, trace, service)
+    override_dev(auth_client, db_session, monkeypatch, trace, service)
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         clear_voice_overrides()
     assert response.status_code == 503
@@ -190,17 +198,17 @@ async def test_security_no_secrets_leak(client, db_session, monkeypatch):
     assert "Authorization" not in raw
 
 
-async def test_invalid_duration_ms_ignored(client, db_session, monkeypatch):
+async def test_invalid_duration_ms_ignored(auth_client, db_session, monkeypatch):
     monkeypatch.setattr(settings, "app_env", "development")
     trace = PipelineTrace(0.6, None)
     openai_fake = FakeOpenAIClient()
     deepseek_fake = FakeOpenAIClient()
     program_accept(openai_fake)
     service = make_service(db_session, trace, openai_fake, deepseek_fake)
-    override_dev(client, db_session, monkeypatch, trace, service)
+    override_dev(auth_client, db_session, monkeypatch, trace, service)
     try:
         for invalid in ["abc", "-5", "999999"]:
-            response = await client.post(
+            response = await auth_client.post(
                 "/api/voice-records",
                 files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")},
                 data={"duration_ms": invalid},
@@ -210,21 +218,22 @@ async def test_invalid_duration_ms_ignored(client, db_session, monkeypatch):
         clear_voice_overrides()
 
 
-async def test_dev_db_row_has_standard_columns_only(client, db_session, monkeypatch):
+async def test_dev_db_row_has_standard_columns_only(auth_client, db_session, monkeypatch):
     trace = PipelineTrace(0.6, None)
     openai_fake = FakeOpenAIClient()
     deepseek_fake = FakeOpenAIClient()
     program_accept(openai_fake, transcript="Gastei 45 no mercado")
     service = make_service(db_session, trace, openai_fake, deepseek_fake)
-    override_dev(client, db_session, monkeypatch, trace, service)
+    override_dev(auth_client, db_session, monkeypatch, trace, service)
     try:
-        response = await client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
+        response = await auth_client.post("/api/voice-records", files={"file": ("audio.m4a", b"fake-audio", "audio/m4a")})
     finally:
         clear_voice_overrides()
     assert response.status_code == 201
     columns = [column.name for column in FinancialRecord.__table__.columns]
     assert columns == [
         "id",
+        "user_id",
         "type",
         "category",
         "item",

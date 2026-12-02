@@ -4,6 +4,7 @@ import pytest
 
 from app.services.record_rules import (
     compute_amounts,
+    compute_edited_total,
     failure_code,
     is_accepted,
     mentions_total,
@@ -86,3 +87,17 @@ def test_failure_code_distinguishes_cases():
     assert failure_code(make_decision(is_financial=0.2), 0.6) == "NOT_FINANCIAL"
     assert failure_code(make_decision(plausible=0.2, is_financial=0.1), 0.6) == "NOT_UNDERSTOOD"
     assert failure_code(make_decision(plausible=None, is_financial=None), 0.6) == "NOT_UNDERSTOOD"
+
+
+def test_compute_edited_total_rounds_half_up():
+    assert compute_edited_total(Decimal("1.5"), Decimal("3.33")) == Decimal("5.00")
+
+
+def test_compute_edited_total_rejects_below_one_cent():
+    with pytest.raises(ValueError):
+        compute_edited_total(Decimal("0.001"), Decimal("0.01"))
+
+
+def test_compute_edited_total_rejects_above_column_limit():
+    with pytest.raises(ValueError):
+        compute_edited_total(Decimal("999999999.999"), Decimal("9999999999.99"))

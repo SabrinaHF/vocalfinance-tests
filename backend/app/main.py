@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -9,7 +10,7 @@ from app.clients.deepseek_client import build_deepseek_client
 from app.clients.openai_client import build_openai_client
 from app.core.config import settings
 from app.core.errors import AppError
-from app.routers import financial_records, health, voice_records
+from app.routers import auth, categories, financial_records, health, voice_records
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s", force=True)
 
@@ -46,6 +47,13 @@ async def app_error_handler(_: Request, exc: AppError):
     return JSONResponse(status_code=exc.status, content=content)
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_: Request, __: RequestValidationError):
+    return JSONResponse(status_code=422, content={"error": {"code": "VALIDATION_ERROR", "message": "Dados inválidos."}})
+
+
 app.include_router(health.router)
+app.include_router(auth.router)
+app.include_router(categories.router)
 app.include_router(financial_records.router)
 app.include_router(voice_records.router)

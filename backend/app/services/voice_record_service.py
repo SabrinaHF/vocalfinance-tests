@@ -36,7 +36,7 @@ class VoiceRecordService:
         self.threshold = threshold
         self.trace = trace
 
-    async def register(self, audio: bytes, filename: str, mime: str, session: AsyncSession) -> FinancialRecord:
+    async def register(self, audio: bytes, filename: str, mime: str, session: AsyncSession, user_id) -> FinancialRecord:
         with self.trace.stage("transcribe"):
             try:
                 transcript = await self.transcription.transcribe(audio, filename, mime)
@@ -66,7 +66,7 @@ class VoiceRecordService:
             self.trace.set_acceptance(2, decision, extraction, self.threshold)
             if not is_accepted(decision, extraction, self.threshold):
                 raise self.decision_error(decision)
-        return await self.build_record(decision, extraction, transcript, normalized_text, session)
+        return await self.build_record(decision, extraction, transcript, normalized_text, session, user_id)
 
     async def timed(self, name: str, attempt: int, coro):
         with self.trace.stage(name, attempt=attempt, parallel=True):
@@ -107,6 +107,7 @@ class VoiceRecordService:
         transcript: str,
         normalized_text: str | None,
         session: AsyncSession,
+        user_id,
     ) -> FinancialRecord:
         assert extraction is not None
         with self.trace.stage("rules"):
@@ -131,6 +132,7 @@ class VoiceRecordService:
                     total=total,
                     transcript=transcript,
                     normalized_text=normalized_text,
+                    user_id=user_id,
                 )
             except Exception as exc:
                 self.trace.fail("DB_UNAVAILABLE")

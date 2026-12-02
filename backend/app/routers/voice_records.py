@@ -4,9 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.deepseek_client import build_deepseek_client
 from app.clients.openai_client import build_openai_client
+from app.core.auth import get_current_user
 from app.core.config import Settings, settings
 from app.core.errors import AppError
 from app.db.session import get_session
+from app.models.user import User
 from app.schemas.financial_record import FinancialRecordOut
 from app.services.decision_service import DecisionService
 from app.services.extraction_service import ExtractionService
@@ -27,6 +29,13 @@ ACCEPTED_MIME_TYPES = {
     "audio/mpeg",
     "audio/wav",
     "audio/ogg",
+    "audio/3gpp",
+    "video/3gpp",
+    "audio/3gpp2",
+    "video/3gpp2",
+    "audio/3gp",
+    "video/3gp",
+    "audio/amr",
 }
 
 EXTENSION_BY_MIME = {
@@ -39,6 +48,13 @@ EXTENSION_BY_MIME = {
     "audio/mpeg": "mp3",
     "audio/wav": "wav",
     "audio/ogg": "ogg",
+    "audio/3gpp": "3gp",
+    "video/3gpp": "3gp",
+    "audio/3gpp2": "3gp",
+    "video/3gpp2": "3gp",
+    "audio/3gp": "3gp",
+    "video/3gp": "3gp",
+    "audio/amr": "amr",
 }
 
 
@@ -91,6 +107,7 @@ def get_voice_record_service(
 
 @router.post("/voice-records", response_model=FinancialRecordOut, status_code=201)
 async def create_voice_record(
+    user: User = Depends(get_current_user),
     file: UploadFile | None = File(default=None),
     service: VoiceRecordService = Depends(get_voice_record_service),
     trace: NullTrace = Depends(get_trace),
@@ -106,7 +123,7 @@ async def create_voice_record(
         if len(audio) > settings.max_audio_mb * 1024 * 1024:
             raise AppError("AUDIO_TOO_LARGE", "Áudio muito longo.", 413)
     filename = f"audio.{EXTENSION_BY_MIME[mime]}"
-    record = await service.register(audio, filename, mime, session)
+    record = await service.register(audio, filename, mime, session, user.id)
     body = FinancialRecordOut.from_orm_with_label(record).model_dump(mode="json")
     if trace.enabled:
         body["debug"] = trace.to_dict()

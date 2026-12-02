@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { FinancialRecord } from "../types/FinancialRecord";
 import RecordCard from "./RecordCard";
 
@@ -55,5 +55,15 @@ describe("RecordCard", () => {
     expect(screen.getByText("Vendas")).toBeTruthy();
     expect(screen.getByText("+ R$ 2.000,00")).toBeTruthy();
     expect(screen.queryByText("1 × R$ 2.000,00")).toBeNull();
+  });
+
+  it("calls onPress when the card is pressed", async () => {
+    const onPress = jest.fn();
+
+    await render(<RecordCard record={expenseRecord} onPress={onPress} />);
+
+    await fireEvent.press(screen.getByLabelText("Editar Café"));
+
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

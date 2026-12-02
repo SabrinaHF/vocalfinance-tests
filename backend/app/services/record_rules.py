@@ -73,3 +73,10 @@ def failure_code(decision: DecisionResult, threshold: float) -> str:
         if decision.is_financial is not None and decision.is_financial < threshold:
             return NOT_FINANCIAL
     return NOT_UNDERSTOOD
+
+
+def compute_edited_total(quantity: Decimal, unit_price: Decimal) -> Decimal:
+    total = (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if total < Decimal("0.01") or total > Decimal("999999999999.99"):
+        raise ValueError("total out of range")
+    return total

@@ -93,7 +93,7 @@ class FakeVoiceRecordService:
         self.error = error
         self.calls = 0
 
-    async def register(self, audio, filename, mime, session):
+    async def register(self, audio, filename, mime, session, user_id=None):
         self.calls += 1
         if self.error is not None:
             raise self.error

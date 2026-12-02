@@ -150,6 +150,9 @@ docker compose down                          # parar (down -v apaga volumes, inc
 | O1, B0, B1, B2, B2.1, F1, F1b, F2, F3 | feitas |
 | E2E rodada 1 (O2) | cenários 1 a 8 aprovados; cenário 9 pendente |
 | B3, F5 | DEV TOOLS (seção 19), despachados em 2026-10-31 |
+| B4, B5, B6 | feitas em 2026-12-02: users/sessões, auth, edição, exclusão, resumo por período |
+| F6, F7, F8 | feitas em 2026-12-02: login/cadastro, período + pizza, modal de edição |
+| O3 E2E rodada 2 | cenários 10 a 21 aprovados em 2026-12-02 (spec em `docs/superpowers/specs/2026-12-02-auth-edicao-grafico-design.md`) |
 | F4 | APK só no final |
 
 ## Regras dos agents (Maestri)

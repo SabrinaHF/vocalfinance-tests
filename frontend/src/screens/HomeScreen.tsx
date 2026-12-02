@@ -1,13 +1,23 @@
 import { useFocusEffect } from "@react-navigation/native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import ConfirmDialog from "../components/ConfirmDialog";
 import DevPanel from "../components/DevPanel";
 import EmptyState from "../components/EmptyState";
 import RecordButton, { type RecordButtonState } from "../components/RecordButton";
 import RecordCard from "../components/RecordCard";
 import StatusMessage from "../components/StatusMessage";
 import { colors } from "../constants/colors";
+import { useAuth } from "../contexts/AuthContext";
 import { useVoiceRecorder } from "../hooks/useVoiceRecorder";
 import { getRecords, sendVoiceRecord } from "../services/recordService";
 import { ApiError } from "../types/ApiError";
@@ -28,6 +38,16 @@ function formatDuration(durationMs: number): string {
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function describeUnexpectedError(error: unknown): string {
+  const message = "Não foi possível enviar o áudio";
+
+  if (!isDevToolsEnabled() || !(error instanceof Error)) {
+    return message;
+  }
+
+  return `${message} (${error.name}: ${error.message})`;
 }
 
 function getStatusText(status: VoiceStatus, feedback: string, durationMs: number): string {
@@ -63,6 +83,7 @@ function getStatusHint(status: VoiceStatus): string | null {
 }
 
 export default function HomeScreen() {
+  const { user, signOut } = useAuth();
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [feedback, setFeedback] = useState("");
   const [lastRecord, setLastRecord] = useState<FinancialRecord | null>(null);
@@ -70,6 +91,8 @@ export default function HomeScreen() {
   const [hasLastRecordError, setHasLastRecordError] = useState(false);
   const [lastDebug, setLastDebug] = useState<VoiceDebug | null>(null);
   const [clientTotalMs, setClientTotalMs] = useState<number | null>(null);
+  const [isConfirmingSignOut, setIsConfirmingSignOut] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const isPressingRef = useRef(false);
   const isStartingRef = useRef(false);
   const isRecordingRef = useRef(false);
@@ -135,7 +158,7 @@ export default function HomeScreen() {
       } else {
         setLastDebug(null);
         setStatus("error");
-        setFeedback("Sem conexão com o servidor");
+        setFeedback(describeUnexpectedError(sendError));
       }
     } finally {
       isFinishingRef.current = false;
@@ -247,12 +270,28 @@ export default function HomeScreen() {
   const statusText = getStatusText(status, feedback, durationMs);
   const statusHint = getStatusHint(status);
 
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    await signOut();
+    setIsSigningOut(false);
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Text style={styles.greeting}>Olá!</Text>
-          <Text style={styles.subtitle}>Registre seus gastos falando</Text>
+          <View style={styles.headerText}>
+            <Text style={styles.greeting}>Olá, {user?.username ?? ""}</Text>
+            <Text style={styles.subtitle}>Registre seus gastos falando</Text>
+          </View>
+          <Pressable
+            style={styles.logoutButton}
+            onPress={() => setIsConfirmingSignOut(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Sair da conta"
+          >
+            <Ionicons name="log-out-outline" size={22} color={colors.textMuted} />
+          </Pressable>
         </View>
 
         <View style={styles.section}>
@@ -296,6 +335,17 @@ export default function HomeScreen() {
           <DevPanel debug={lastDebug} clientTotalMs={clientTotalMs} />
         ) : null}
       </ScrollView>
+
+      <ConfirmDialog
+        visible={isConfirmingSignOut}
+        title="Sair da conta?"
+        message="Você precisará entrar novamente para registrar seus gastos."
+        confirmLabel="Sair"
+        icon="log-out-outline"
+        isLoading={isSigningOut}
+        onCancel={() => setIsConfirmingSignOut(false)}
+        onConfirm={handleSignOut}
+      />
     </SafeAreaView>
   );
 }
@@ -315,7 +365,24 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  headerText: {
+    flex: 1,
     gap: 4,
+  },
+  logoutButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 44,
+    height: 44,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.card,
   },
   greeting: {
     color: colors.text,
