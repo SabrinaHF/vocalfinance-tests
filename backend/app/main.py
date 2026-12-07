@@ -20,12 +20,19 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.openai_client = build_openai_client(settings)
-    app.state.deepseek_client = build_deepseek_client(settings)
+    app.state.deepseek_client = (
+        build_deepseek_client(settings) if settings.deepseek_api_key.strip() else None
+    )
+
     if settings.dev_tools_enabled():
         logger.warning("APP_ENV=development: dev tools enabled")
-    yield
-    await app.state.openai_client.close()
-    await app.state.deepseek_client.close()
+
+    try:
+        yield
+    finally:
+        await app.state.openai_client.close()
+        if app.state.deepseek_client is not None:
+            await app.state.deepseek_client.close()
 
 
 app = FastAPI(title="Vocal Finance", lifespan=lifespan)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -100,6 +100,11 @@ def build_voice_record_service(
 def get_voice_record_service(
     request: Request, trace: NullTrace = Depends(get_trace), session: AsyncSession = Depends(get_session)
 ) -> VoiceRecordService:
+    if not settings.deepseek_api_key.strip():
+     raise HTTPException(
+        status_code=503,
+        detail="Registro por voz indisponível. Configure DEEPSEEK_API_KEY.",
+    )
     openai_client = getattr(request.app.state, "openai_client", None) or build_openai_client(settings)
     deepseek_client = getattr(request.app.state, "deepseek_client", None) or build_deepseek_client(settings)
     return build_voice_record_service(session, settings, openai_client, deepseek_client, trace)
